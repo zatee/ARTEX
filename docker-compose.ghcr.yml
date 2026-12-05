@@ -83,6 +83,11 @@ services:
       # Noise profile for target requests: off (default) | quiet | balanced | aggressive.
       ARTEX_NOISE_PROFILE: ${ARTEX_NOISE_PROFILE:-}
       ARTEX_TARGET_USER_AGENT: ${ARTEX_TARGET_USER_AGENT:-}
+      # Opt-in shared browser with live view and take-over (Function -> Browser).
+      # Empty = off. With ARTEX_SANDBOX=required it is attached only to tasks
+      # with target_gate on or with an explicit egress proxy (docs/SANDBOX.md).
+      ARTEX_SHARED_BROWSER: ${ARTEX_SHARED_BROWSER:-}
+      ARTEX_SHARED_BROWSER_LOCK_TIMEOUT: ${ARTEX_SHARED_BROWSER_LOCK_TIMEOUT:-}
       # Hierarchical run budgets: unset or 0 = unlimited. See README.
       ARTEX_TASK_BUDGET_TOKENS: ${ARTEX_TASK_BUDGET_TOKENS:-}
       ARTEX_TASK_BUDGET_TURNS: ${ARTEX_TASK_BUDGET_TURNS:-}

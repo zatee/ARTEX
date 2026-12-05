@@ -101,19 +101,23 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				// The browser MCP drives the shared browser the operator can watch and
 				// take over, instead of a private headless one (sharedbrowser.go).
 				dial, shared := m, false
-				if agent.SandboxRequired() && (m.Transport == "" || m.Transport == "stdio") {
-					log.Printf("[sandbox] skipping local stdio MCP %q on panel (ARTEX_SANDBOX=required: panel never runs local agent subprocesses)", m.Name)
+				sharedCandidate := browser != nil && isSharedBrowserMCP(m)
+				if skip, why := sandboxSkipMCP(ctx, m, browser != nil); skip {
+					log.Printf("[sandbox] skipping MCP %q on panel: %s", m.Name, why)
 					continue
 				}
-				if browser != nil && isSharedBrowserMCP(m) {
-					if agent.SandboxRequired() && !sharedBrowserAllowedInSandbox(ctx, m) {
-						log.Printf("[sandbox] skipping direct-network shared browser MCP %q (ARTEX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
-						continue
-					}
+				if sharedCandidate {
 					var revoke func()
 					dial, shared, revoke = prepareSharedBrowserMCP(ctx, browser, m, browserRunInfo, browserHolder)
 					if revoke != nil {
 						browserRevokes = append(browserRevokes, revoke)
+					}
+					if !shared && sandboxBlocksStdioMCP(m) {
+						// The shared browser could not start. Outside the sandbox the row
+						// falls back to a private headless browser; in required mode that
+						// fallback is an ordinary local stdio MCP and stays off the panel.
+						log.Printf("[sandbox] skipping MCP %q on panel: the shared browser is unavailable and the private headless fallback does not run while ARTEX_SANDBOX=required", m.Name)
+						continue
 					}
 					usedSharedBrowser = usedSharedBrowser || shared
 				}
@@ -438,6 +442,29 @@ func jsonStrMap(raw json.RawMessage) map[string]string {
 		_ = json.Unmarshal(raw, &out)
 	}
 	return out
+}
+
+// sandboxSkipMCP decides whether an enabled MCP row stays off the panel in
+// ARTEX_SANDBOX=required mode, and why. Outside required mode, and for HTTP/SSE
+// servers, nothing is skipped. Local stdio servers are skipped because the panel
+// never runs agent-controlled subprocesses, with one documented exception
+// (docs/SANDBOX.md): the opt-in shared browser MCP. Its Playwright MCP only
+// drives the panel-hosted shared browser through the per-run authenticated CDP
+// proxy, every navigation is checked against the task's egress policy
+// (sharedBrowserTool), and it is attached only when the task's target gate is on
+// or an explicit browser/egress proxy is configured. sharedBrowserOn reports
+// whether the operator opted in to the shared browser (ARTEX_SHARED_BROWSER).
+func sandboxSkipMCP(ctx context.Context, m *db.MCPServer, sharedBrowserOn bool) (bool, string) {
+	if !sandboxBlocksStdioMCP(m) {
+		return false, ""
+	}
+	if !sharedBrowserOn || !isSharedBrowserMCP(m) {
+		return true, "ARTEX_SANDBOX=required: the panel never runs local stdio MCP subprocesses"
+	}
+	if !sharedBrowserAllowedInSandbox(ctx, m) {
+		return true, "ARTEX_SANDBOX=required attaches the shared browser only with target_gate=on or an explicit browser/egress proxy"
+	}
+	return false, ""
 }
 
 // sharedBrowserAllowedInSandbox requires either the task's target gate to be
